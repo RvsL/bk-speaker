@@ -89,7 +89,7 @@ WAKE_PREFIX_RE = re.compile(
 )
 
 STOP_WORDS_RE = re.compile(
-    r"(?:^|[\s,.!?-])(?:хватит|стоп|stop|отбой|тихо|замолчи|достаточно|отмена|до\s+свидания)(?:[\s,.!?-]|$)",
+    r"(?:^|[\s,.!?-])(?:с?хватит|стоп|stop|отбой|тихо|замолчи|достаточно|отмена|до\s+свидания)(?:[\s,.!?-]|$)",
     re.IGNORECASE,
 )
 
@@ -198,6 +198,27 @@ def wake_detect_local(pcm16_16k: bytes) -> tuple[bool, str, str]:
         return False, text, ""
     rem = WAKE_PREFIX_RE.sub("", text[m.start():]).strip()
     return True, text, rem
+
+
+def fast_stop_detect_local(pcm16_16k: bytes) -> tuple[bool, str]:
+    """Fast local faster-whisper check (~300ms) for short stop phrases in followup mode before cloud STT."""
+    if len(pcm16_16k) < 6400 or len(pcm16_16k) > 16000 * 2 * 2.6:
+        return False, ""
+    clean = normalize_pcm16(pcm16_16k)
+    audio = np.frombuffer(clean, dtype=np.int16).astype(np.float32) / 32768.0
+    with _WAKE_LOCK:
+        segs_iter, _ = _WAKE_MODEL.transcribe(
+            audio,
+            language="ru",
+            beam_size=1,
+            condition_on_previous_text=False,
+            no_speech_threshold=0.55,
+        )
+        segs = list(segs_iter)
+    if not segs or all((s.no_speech_prob or 0.0) > 0.6 for s in segs):
+        return False, ""
+    text = " ".join((s.text or "").strip() for s in segs).strip()
+    return is_stop_phrase(text), text
 
 
 def stt_transcribe(pcm16_16k: bytes, sample_rate: int = 16000) -> str:
@@ -563,9 +584,16 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_pcm(WAKE_CHIME_PCM, "listen")
                     return
             else:
-                if mode == "followup" and pcm_rms(pcm16) < 480.0:
-                    self._send_204()
-                    return
+                if mode == "followup":
+                    if pcm_rms(pcm16) < 480.0:
+                        self._send_204()
+                        return
+                    t_s0 = time.monotonic()
+                    is_stop_fast, fast_txt = fast_stop_detect_local(pcm16)
+                    if is_stop_fast:
+                        print(f"[STOP-FAST:{dev_id}] ({int((time.monotonic()-t_s0)*1000)}ms) text={fast_txt!r}", flush=True)
+                        self._send_pcm(STOP_CHIME_PCM, "stop")
+                        return
                 t_stt0 = time.monotonic()
                 transcript = stt_transcribe(pcm16, sample_rate=in_rate)
                 stt_ms = int((time.monotonic() - t_stt0) * 1000)
