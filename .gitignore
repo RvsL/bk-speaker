@@ -1,0 +1,26 @@
+# Secrets & local configs
+.env
+.env.*
+server/.env
+server/devices.json
+esp32/config.py
+
+# Environments, caches, logs, backups
+.venv/
+__pycache__/
+*.pyc
+*.log
+*.bak_*
+.DS_Store
+
+# Legacy local-only bridge (superseded by server/gateway.py + tcp_proxy.py)
+bridge.py
+
+# Large binaries & generated CAD exports
+firmware/*.bin
+cad/out/
+
+# Keep example templates tracked
+!*.example
+!*.example.*
+!server/.env.example

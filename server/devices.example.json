@@ -1,0 +1,7 @@
+{
+  "kolonka-1": {
+    "name": "Колонка 1",
+    "model": "boris-v20",
+    "oi_api_key": "sk-REPLACE_WITH_OI_USER_API_KEY"
+  }
+}

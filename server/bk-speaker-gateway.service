@@ -1,0 +1,15 @@
+[Unit]
+Description=Smart Speaker Voice Gateway (Open WebUI + Streaming TTS)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=speaker
+WorkingDirectory=/opt/bk-speaker-gateway
+ExecStart=/opt/bk-speaker-gateway/.venv/bin/python -u /opt/bk-speaker-gateway/gateway.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
