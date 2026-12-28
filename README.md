@@ -2,6 +2,12 @@
 
 Working checkpoint of the ESP32-S3 smart voice speaker prototype running MicroPython, connected to **Open WebUI (`boris-v20`)** with server-side wake-word detection, sentence-level streaming TTS, multi-turn conversation window, and stop-phrase support.
 
+## Enclosure Render
+
+| Assembled | Exploded |
+|---|---|
+| ![Burger Speaker Assembled](docs/burger_speaker_assembly.png) | ![Burger Speaker Exploded](docs/burger_speaker_exploded.png) |
+
 ## Architecture
 
 ```
