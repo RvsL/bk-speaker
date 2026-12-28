@@ -88,10 +88,24 @@ WAKE_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
-STOP_RE = re.compile(
-    r"^\s*(?:(?:борис|boris|ок(?:ей)?|спасибо|ладно|всё|все)[\s,.-]+)*"
-    r"(?:хватит|стоп|stop|отбой|тихо|замолчи|достаточно|конец|пока|до свидания|не надо|отмена)"
-    r"(?:[\s,.!?]+(?:спасибо|борис|пока|всё|все))*[\s,.!?]*$",
+STOP_WORDS_RE = re.compile(
+    r"(?:^|[\s,.!?-])(?:хватит|стоп|stop|отбой|тихо|замолчи|достаточно|отмена|до\s+свидания)(?:[\s,.!?-]|$)",
+    re.IGNORECASE,
+)
+
+def is_stop_phrase(text: str) -> bool:
+    t = (text or "").strip()
+    if not t:
+        return False
+    words = re.findall(r"[а-яёa-z0-9]+", t.lower())
+    if not words or len(words) > 4:
+        return False
+    if STOP_WORDS_RE.search(t):
+        return True
+    return words in (["пока"], ["борис", "пока"], ["ладно", "пока"], ["всё", "пока"], ["все", "пока"])
+
+SMALLTALK_RE = re.compile(
+    r"^\s*(?:(?:привет|здорова|здорово|хай|добрый\s+(?:день|вечер|утро)|здравствуй\w*|борис|окей|слушай|без\s+привет\w*|как\s+дела|как\s+ты|как\s+жизнь|что\s+нового|кто\s+ты|расскажи\s+(?:мне\s+)?про\s+себя|что\s+ты\s+умеешь|спасибо|молодец|класс|супер|отлично|круто|ок|хорошо|понятно)[\s,.!?-]*)+$",
     re.IGNORECASE,
 )
 
@@ -298,10 +312,17 @@ class OISessionManager:
         return False
 
     def _stream_llm(self, messages: list[dict], use_tools: bool):
-        payload: dict = {"model": self.model, "messages": messages, "stream": True}
+        payload: dict = {
+            "model": self.model,
+            "messages": messages,
+            "features": {"memory": False},
+            "stream": True,
+        }
         if use_tools and OI_TOOL_IDS:
             payload["tool_ids"] = OI_TOOL_IDS
             payload["params"] = {"function_calling": "legacy"}
+        else:
+            payload["tool_ids"] = []
         req = urllib.request.Request(
             f"{self.base_url}/api/chat/completions",
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -337,7 +358,8 @@ class OISessionManager:
         yielded_any = False
         sent_split_re = re.compile(r"(?<=[.!?])\s+|\n+")
 
-        for use_tools in (True, False):
+        tool_plan = (False,) if SMALLTALK_RE.match(text) else (True, False)
+        for use_tools in tool_plan:
             full_raw.clear()
             buf = ""
             in_dsml = False
@@ -516,7 +538,7 @@ class Handler(BaseHTTPRequestHandler):
                         print(f"[WAKE MISS:{dev_id}] in={dur_s:.1f}s ({w_ms}ms) text={wake_text!r}", flush=True)
                     self._send_204()
                     return
-                if STOP_RE.match(wake_rem):
+                if is_stop_phrase(wake_rem):
                     print(f"[STOP:{dev_id}] wake_text={wake_text!r}", flush=True)
                     self._send_pcm(STOP_CHIME_PCM, "stop")
                     return
@@ -532,7 +554,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_204()
                     return
                 transcript = WAKE_PREFIX_RE.sub("", full_q).strip()
-                if STOP_RE.match(transcript):
+                if is_stop_phrase(transcript):
                     print(f"[STOP:{dev_id}] turbo={full_q!r}", flush=True)
                     self._send_pcm(STOP_CHIME_PCM, "stop")
                     return
@@ -547,7 +569,7 @@ class Handler(BaseHTTPRequestHandler):
                 t_stt0 = time.monotonic()
                 transcript = stt_transcribe(pcm16, sample_rate=in_rate)
                 stt_ms = int((time.monotonic() - t_stt0) * 1000)
-                if STOP_RE.match(transcript or ""):
+                if is_stop_phrase(transcript or ""):
                     print(f"[STOP:{dev_id}] followup={transcript!r}", flush=True)
                     self._send_pcm(STOP_CHIME_PCM, "stop")
                     return

@@ -21,6 +21,11 @@ SPK_BCLK = 15
 SPK_LRC = 16
 SPK_DIN = 7
 
+# TTP223 capacitive touch button (VCC=GPIO9, I/O=GPIO10, GND=GPIO11)
+TOUCH_VCC_PIN = 9
+TOUCH_IO_PIN = 10
+TOUCH_GND_PIN = 11
+
 MIC_RATE = 16000
 CHUNK_BYTES = 4096          # 1024 samples of 32-bit mono = 64 ms
 PREROLL_CHUNKS = 8          # ~512 ms pre-roll so start of "OK Boris" is never clipped
@@ -40,6 +45,13 @@ FOLLOWUP_WAIT_MS = 9000     # 9 s window to start speaking after wake chime
 def set_led(r, g, b):
     np[0] = (r, g, b)
     np.write()
+
+def is_pressed(btn, touch=None):
+    if btn is not None and btn.value() == 0:
+        return True
+    if touch is not None and touch.value() == 1:
+        return True
+    return False
 
 def parse_bridge_host_port():
     url = config.BRIDGE_URL
@@ -144,7 +156,7 @@ def connect_wifi():
         set_led(30, 0, 0)
         return None
 
-def send_voice(audio_mv, nbytes, mode, btn=None):
+def send_voice(audio_mv, nbytes, mode, btn=None, touch=None):
     """Send 32-bit 16kHz PCM to bridge /voice and stream 24kHz PCM reply into MAX98357A.
     Returns X-Action ('listen' | 'speak' | 'none' | 'error').
     """
@@ -236,8 +248,8 @@ def send_voice(audio_mv, nbytes, mode, btn=None):
 
         aborted = False
         while True:
-            if btn is not None and action == "speak" and btn.value() == 0:
-                print("[VOICE] Stopped by BOOT button")
+            if action == "speak" and is_pressed(btn, touch):
+                print("[VOICE] Stopped by button/touch")
                 aborted = True
                 action = "stop"
                 break
@@ -316,6 +328,11 @@ def run_speaker(ip):
     srv.settimeout(0.0)  # non-blocking
 
     btn = Pin(config.BUTTON_PIN, Pin.IN, Pin.PULL_UP)
+    # Power TTP223 directly from GPIO9 (3.3V) and GPIO11 (GND); read active-high signal on GPIO10
+    _touch_gnd = Pin(TOUCH_GND_PIN, Pin.OUT, value=0)
+    _touch_vcc = Pin(TOUCH_VCC_PIN, Pin.OUT, value=1)
+    touch = Pin(TOUCH_IO_PIN, Pin.IN, Pin.PULL_DOWN)
+    time.sleep_ms(100)  # let TTP223 auto-calibrate on power-up
 
     gc.collect()
     rec_buf = bytearray(MAX_REC_BYTES)
@@ -345,30 +362,43 @@ def run_speaker(ip):
             followup_until = 0
             set_led(0, 18, 0)
 
-        # 1) Manual push-to-talk via BOOT button
-        if btn.value() == 0:
-            time.sleep_ms(30)
-            if btn.value() == 0:
-                set_led(0, 25, 35)
-                play_chime_local((660,), dur_ms=65, amp=6500)
+        # 1) Manual button / TTP223 touch: quick tap -> wake & listen (9s), hold -> push-to-talk
+        if is_pressed(btn, touch):
+            time.sleep_ms(35)
+            if is_pressed(btn, touch):
+                t_press = time.ticks_ms()
+                set_led(0, 30, 45)
+                play_chime_local((523, 784), dur_ms=70, amp=7000)
                 drain_mic(mic, chunk)
                 pos = 0
-                while btn.value() == 0 and pos + CHUNK_BYTES <= MAX_REC_BYTES:
+                while is_pressed(btn, touch) and pos + CHUNK_BYTES <= MAX_REC_BYTES:
                     n = mic.readinto(chunk)
                     if n > 0:
                         rec_mv[pos:pos + n] = chunk[:n]
                         pos += n
-                if pos >= MIC_RATE * 4 // 4:
-                    set_led(35, 18, 0)
-                    play_chime_local((440,), dur_ms=65, amp=5500)
-                    send_voice(rec_mv[:pos], pos, "ptt", btn=btn)
-                while btn.value() == 0:
+                held_ms = time.ticks_diff(time.ticks_ms(), t_press)
+                if held_ms < 450 or pos < MIC_RATE * 4 // 4:
+                    # Short tap: open 9s conversation window (just talk!)
+                    print("[TOUCH] Short tap ({} ms) -> listening".format(held_ms))
+                    followup_until = time.ticks_add(time.ticks_ms(), FOLLOWUP_WAIT_MS)
+                    set_led(0, 30, 45)
+                    pre_idx = 0
+                    pre_filled = 0
+                    continue
+                set_led(35, 18, 0)
+                play_chime_local((440,), dur_ms=65, amp=5500)
+                action = send_voice(rec_mv[:pos], pos, "ptt", btn=btn, touch=touch)
+                while is_pressed(btn, touch):
                     time.sleep_ms(20)
-                set_led(0, 18, 0)
-                followup_until = 0
+                drain_mic(mic, chunk)
                 pre_idx = 0
                 pre_filled = 0
-                drain_mic(mic, chunk)
+                if action in ("listen", "speak"):
+                    followup_until = time.ticks_add(time.ticks_ms(), FOLLOWUP_WAIT_MS)
+                    set_led(0, 30, 45)
+                else:
+                    followup_until = 0
+                    set_led(0, 18, 0)
                 continue
 
         # 2) Continuous VAD listening for "OK Boris" (or followup question)
@@ -443,7 +473,7 @@ def run_speaker(ip):
         print("[VAD] mode={} chunks={} speech={} floor={} thresh={} bytes={}".format(
             mode, rec_chunks, speech_chunks, noise_floor, thresh, pos))
 
-        action = send_voice(rec_mv[:pos], pos, mode, btn=btn)
+        action = send_voice(rec_mv[:pos], pos, mode, btn=btn, touch=touch)
 
         # Flush stale DMA audio captured during playback (no I2S re-init DC ramp)
         drain_mic(mic, chunk, 4)
