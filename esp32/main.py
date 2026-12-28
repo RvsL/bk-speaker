@@ -188,9 +188,19 @@ def send_voice(audio_mv, nbytes, mode, btn=None, touch=None):
             sock.sendall(audio_mv[sent:end])
             sent = end
 
+        sock.settimeout(0.15)
+        deadline = time.ticks_add(time.ticks_ms(), 90000)
         resp_buf = b""
         while b"\r\n\r\n" not in resp_buf:
-            part = sock.recv(512)
+            if is_pressed(btn, touch):
+                print("[VOICE] Cancelled while waiting")
+                return "stop"
+            if time.ticks_diff(deadline, time.ticks_ms()) <= 0:
+                raise OSError("timeout")
+            try:
+                part = sock.recv(512)
+            except OSError:
+                continue
             if not part:
                 break
             resp_buf += part
@@ -247,13 +257,19 @@ def send_voice(audio_mv, nbytes, mode, btn=None, touch=None):
                 total_played += len(data)
 
         aborted = False
+        deadline = time.ticks_add(time.ticks_ms(), 90000)
         while True:
             if action == "speak" and is_pressed(btn, touch):
                 print("[VOICE] Stopped by button/touch")
                 aborted = True
                 action = "stop"
                 break
-            chunk = sock.recv(4096)
+            if time.ticks_diff(deadline, time.ticks_ms()) <= 0:
+                break
+            try:
+                chunk = sock.recv(4096)
+            except OSError:
+                continue
             if not chunk:
                 break
             if rem:
