@@ -475,6 +475,10 @@ def run_speaker(ip):
 
         action = send_voice(rec_mv[:pos], pos, mode, btn=btn, touch=touch)
 
+        # If playback was stopped by button/touch, wait until finger is lifted so it doesn't re-trigger
+        while is_pressed(btn, touch):
+            time.sleep_ms(20)
+
         # Flush stale DMA audio captured during playback (no I2S re-init DC ramp)
         drain_mic(mic, chunk, 4)
         pre_idx = 0
