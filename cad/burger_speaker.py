@@ -38,7 +38,7 @@ Z_BOT_BUN = 0.0
 H_BOT_BUN = 22.0           # 0.0 .. 22.0
 
 Z_TOMATO = 22.0            # flat seat on bottom bun (22.0 .. 32.0) -> total magnet well = 29 + 2.5 = 31.5 mm
-H_TOMATO = 10.0
+H_TOMATO = 13.0
 
 Z_PATTY = 32.0             # flat seat on tomato (32.0 .. 64.0)
 H_PATTY = 32.0
@@ -126,8 +126,13 @@ def build_bottom_bun():
 
 def build_tomato_ring():
     """02: Tomato layer — two overlapping tomato slices peeking out side-by-side,
-    fused into one printable ring with Ø84 mm center hole for speaker magnet."""
+    fused into one printable ring with Ø84 mm center hole for speaker magnet,
+    plus a top circular alignment lip (Ø95.4 x 2.0 mm) that prints support-free
+    facing UP and mates into the bottom bun Ø96.0 x 2.2 mm step when flipped."""
     h = H_TOMATO
+    lip_h = 2.0
+    lip_d = 95.4  # 0.3 mm radial clearance inside Ø96.0 mm bottom bun recess
+
     disc_l = s3d.cylinder("tom_l", 64.0, h)
     s3d.fillet(disc_l, 2.2, edges="top")
     s3d.fillet(disc_l, 2.2, edges="bottom")
@@ -144,10 +149,16 @@ def build_tomato_ring():
     s3d.at(disc_b, x=0.0, y=-22.0, z=0)
 
     core = s3d.cylinder("tom_core", 96.0, h)
-    tomato = s3d.join(core, disc_l, disc_r, disc_b)
+
+    # Top alignment lip (prints facing UP, 0 supports; overlaps 0.4 mm into core for clean boolean)
+    lip = s3d.cylinder("tom_lip", lip_d, lip_h + 0.4)
+    s3d.chamfer(lip, 0.5, edges="top")
+    s3d.at(lip, z=h - 0.4)
+
+    tomato = s3d.join(core, disc_l, disc_r, disc_b, lip)
     tomato.name = "02_tomato_ring"
 
-    bore = s3d.cylinder("tom_bore", 84.0, h + 6.0)
+    bore = s3d.cylinder("tom_bore", 84.0, h + lip_h + 8.0)
     s3d.at(bore, z=-3.0)
     s3d.cut(tomato, bore)
 

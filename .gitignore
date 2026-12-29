@@ -18,7 +18,8 @@ bridge.py
 
 # Large binaries & generated CAD exports
 firmware/*.bin
-cad/out/
+cad/out/*
+!cad/out/stl_v2/
 
 # Keep example templates tracked
 !*.example
