@@ -252,6 +252,14 @@ def build_patty_body():
     s3d.join(cutter, *hole_tools[1:])
     s3d.cut(body, cutter)
 
+    # Bottom deck wiring pass-through slots aligned directly under 03b_patty_elec_deck slots
+    # (y = ±33 mm -> clear of 55x55 speaker at ±27.5 mm and inside Ø84 tomato bore r=42 mm)
+    bot_slot1 = s3d.extrude("bot_ws1", s3d.slot(16.0, 8.0), 10.0)
+    s3d.at(bot_slot1, x=0, y=-33.0, z=-2.0)
+    bot_slot2 = s3d.extrude("bot_ws2", s3d.slot(14.0, 7.0), 10.0)
+    s3d.at(bot_slot2, x=0, y=33.0, z=-2.0)
+    s3d.cut(body, bot_slot1, bot_slot2)
+
     # Verify via raycast from center (0,0,hz) outward along each hole angle that ALL 160 holes are through!
     bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
