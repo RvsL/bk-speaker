@@ -199,11 +199,17 @@ def build_patty_body():
     r_col_out = COLLAR_OD / 2.0      # 47.8 (Ø95.6)
     h = H_PATTY                      # 32.0
 
-    # Smooth barrel outer curve from r_base (49.0) at Z=0 & Z=32 to r_out (57.0) at equator
-    outer = []
-    for i in range(17):
+    # Bottom 2.0 mm cylindrical spigot (Ø98.0) that seats fully into tomato Ø98.6 x 2.0 mm pocket,
+    # then smooth barrel curve from Z=2.0 .. 32.0 (flat bottom at Z=0 -> still 0 supports!)
+    spigot_h = 2.0
+    outer = [
+        (r_base - 0.5, 0.0),         # 0.5 mm lead-in chamfer for easy insertion
+        (r_base, 0.5),
+        (r_base, spigot_h),
+    ]
+    for i in range(1, 17):
         t = i / 16.0
-        z = t * h
+        z = spigot_h + t * (h - spigot_h)
         r = r_base + (r_out - r_base) * (math.sin(t * math.pi) ** 0.58)
         outer.append((r, z))
 
