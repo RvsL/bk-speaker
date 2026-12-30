@@ -298,45 +298,34 @@ def build_patty_elec_deck():
 
 
 def lettuce_profile(theta, r):
-    """Flat-bottom (z_bot = 0.0 everywhere -> 0 supports!) ruffled lettuce ring:
-    - Inner seating ring (r <= 50.5): flat 2.6 mm height to lock onto patty collar.
-    - Outer leaf edge: tapers cleanly down to a thin, delicate wavy rim (0.8 .. 1.9 mm)
-      so it looks like a crisp thin lettuce leaf and NEVER rises above z = 2.6."""
-    r_inner = COLLAR_FIT_ID / 2.0    # 48.1 (Ø96.2)
-    r_outer_base = 60.5
-    wave_r = 2.8 * math.sin(11 * theta) + 1.2 * math.cos(6 * theta + 0.7)
+    r_inner = COLLAR_FIT_ID / 2.0    # 48.1 (Ø96.2 — slips onto patty Ø95.6 collar, > Ø92 bun bore!)
+    r_outer_base = 60.0
+    thick = H_LETTUCE                # 2.6
+    wave_r = 2.6 * math.sin(11 * theta) + 1.1 * math.cos(6 * theta + 0.7)
     r_outer = r_outer_base + wave_r
     t = max(0.0, min(1.0, (r - r_inner) / (r_outer - r_inner)))
-
-    # Flat inner seating band for r <= 50.5 mm (t ~ 0..0.2), then smooth taper to thin wavy edge
-    u = max(0.0, min(1.0, (r - 50.5) / max(1.0, (r_outer - 50.5))))
-    # Base top height tapers from 2.6 mm down to 1.15 mm at the outer tip
-    base_top = H_LETTUCE * (1.0 - u ** 1.3) + 1.15 * (u ** 1.3)
-    # Organic leaf ripple on top surface (amplitude 0.45 mm -> rim oscillates 0.75 .. 1.65 mm)
-    ripple = (0.35 * math.sin(11 * theta + 0.4) + 0.15 * math.sin(22 * theta)) * (u ** 1.2)
-    z_top = max(0.80, min(H_LETTUCE, base_top + ripple))
-    z_bot = 0.0
-    return z_bot, z_top, r_outer
+    ruffle_k = max(0.0, (r - 51.0) / 9.0)
+    wave_z = 1.3 * math.sin(11 * theta + 0.4) + 0.4 * math.sin(22 * theta)
+    z_mid = (thick / 2.0) - 3.0 * (ruffle_k ** 1.25) + wave_z * (ruffle_k ** 1.35)
+    edge_taper = math.sqrt(max(0.24, 1.0 - 0.70 * (t ** 4)))
+    half_t = (thick * edge_taper) / 2.0
+    return z_mid, half_t, r_outer
 
 
 def cheese_profile(theta, r):
-    """Flat-bottom (z_bot = 0.0 everywhere -> 0 supports!) melted cheddar ring:
-    - Inner seating ring (r <= 53.0): flat 3.0 mm height under top bun.
-    - Outer melted corners: smooth bevel down to a thinner 1.15 mm outer edge."""
-    r_inner = COLLAR_FIT_ID / 2.0    # 48.1 (Ø96.2)
-    half_sq = 52.8
+    r_inner = COLLAR_FIT_ID / 2.0    # 48.1 (Ø96.2 — slips onto patty Ø95.6 collar, > Ø92 bun bore!)
+    half_sq = 52.5
+    thick = H_CHEESE                 # 3.0
     a = theta - math.pi / 4.0
     n_exp = 4.2
     denom = (abs(math.cos(a)) ** n_exp + abs(math.sin(a)) ** n_exp) ** (1.0 / n_exp)
     r_outer = half_sq / denom
-
-    # Flat seating band for r <= 53.0 mm (under top bun), smooth melt taper toward corners
-    u = max(0.0, min(1.0, (r - 53.0) / max(1.0, (r_outer - 53.0))))
-    # Smooth S-curve melt taper from 3.0 mm down to 1.15 mm at outer tips
-    smooth_u = u * u * (3.0 - 2.0 * u)
-    z_top = H_CHEESE * (1.0 - smooth_u) + 1.15 * smooth_u
-    z_bot = 0.0
-    return z_bot, z_top, r_outer
+    t = max(0.0, min(1.0, (r - r_inner) / (r_outer - r_inner)))
+    overhang = max(0.0, r - 54.5)
+    droop = -0.12 * (overhang ** 1.25)
+    z_mid = (thick / 2.0) + droop
+    half_t = (thick * (1.0 - 0.14 * t)) / 2.0
+    return z_mid, half_t, r_outer
 
 
 def verify_lettuce_cheese_clearance():
@@ -349,9 +338,9 @@ def verify_lettuce_cheese_clearance():
         r_ov = min(r_l, r_c)
         for ir in range(25):
             r = r_inner + (r_ov - r_inner) * (ir / 24.0)
-            _, zl_top, _ = lettuce_profile(theta, r)
-            zc_bot, _, _ = cheese_profile(theta, r)
-            gap = (Z_CHEESE + zc_bot) - (Z_LETTUCE + zl_top)
+            zl, hl, _ = lettuce_profile(theta, r)
+            zc, hc, _ = cheese_profile(theta, r)
+            gap = (Z_CHEESE + zc - hc) - (Z_LETTUCE + zl + hl)
             if gap < min_gap:
                 min_gap = gap
     print(f"  Clearance check (cheese_bottom - lettuce_top): min_gap = {min_gap:+.2f} mm")
@@ -360,7 +349,7 @@ def verify_lettuce_cheese_clearance():
 
 def build_ring_surface(name, profile_fn, color, roughness):
     bm = bmesh.new()
-    n_ang, n_rad = 192, 16
+    n_ang, n_rad = 192, 14
     r_inner = COLLAR_FIT_ID / 2.0
     top_grid, bot_grid = [], []
 
@@ -371,10 +360,10 @@ def build_ring_surface(name, profile_fn, color, roughness):
         for ir in range(n_rad):
             t = ir / (n_rad - 1)
             r = r_inner + t * (r_outer - r_inner)
-            z_bot, z_top, _ = profile_fn(theta, r)
+            z_mid, half_t, _ = profile_fn(theta, r)
             x, y = r * math.cos(theta), r * math.sin(theta)
-            top_row.append(bm.verts.new((x, y, z_top)))
-            bot_row.append(bm.verts.new((x, y, z_bot)))
+            top_row.append(bm.verts.new((x, y, z_mid + half_t)))
+            bot_row.append(bm.verts.new((x, y, z_mid - half_t)))
         top_grid.append(top_row)
         bot_grid.append(bot_row)
 
