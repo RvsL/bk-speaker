@@ -20,6 +20,7 @@ bridge.py
 firmware/*.bin
 cad/out/*
 !cad/out/stl_v2/
+!cad/out/stl_v3/
 
 # Keep example templates tracked
 !*.example
