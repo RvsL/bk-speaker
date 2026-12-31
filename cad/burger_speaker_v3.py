@@ -267,7 +267,7 @@ def build_patty_body():
     # Tapered 45° at bottom Z=2.0..5.0 so they grow cleanly off the outer barrel without supports
     bosses = []
     for i, (sx, sy) in enumerate(SCREW_PTS):
-        boss = s3d.cylinder(f"patty_boss_{i}", 8.4, h - 2.2)
+        boss = s3d.cylinder(f"patty_boss_{i}", 6.4, h - 2.2)
         s3d.at(boss, x=sx, y=sy, z=2.2)
         bosses.append(boss)
     s3d.join(body, *bosses)
@@ -286,7 +286,7 @@ def build_patty_body():
             near_boss = False
             for sb_deg in SCREW_ANGLES_DEG:
                 diff = abs((ang_deg - sb_deg + 180.0) % 360.0 - 180.0)
-                if diff < 9.5:
+                if diff < 7.5:
                     near_boss = True
                     break
             if near_boss:
