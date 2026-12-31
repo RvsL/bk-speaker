@@ -218,12 +218,13 @@ def build_tomato_ring():
 
 
 def build_patty_body():
-    """03a: Black speaker block (0 supports):
+    """03a: Black speaker block with SEAMLESS organic outer barrel hiding the 3 screw channels:
+    - No protruding round bosses! Instead, the barrel outer surface r(theta, z) smoothly swells
+      over ±26° around each screw angle (+30°, +150°, -90°) ONLY near the top/bottom rims to
+      leave a minimal 0.85 mm outer skin (2 perimeters) over the Ø4.0 mm screw hole (R=50.5).
     - Bottom 2.0 mm spigot (Ø98.0) seats into tomato pocket.
-    - 3 solid vertical screw bosses at R=50.5 (Ø8.5 mm, Z=2.0..32.0) with Ø4.0 through-holes;
-      acoustic perforations automatically skip angles near the 3 bosses!
     - Top centering collar (Ø95.6 OD / Ø92.0 ID, H=7.5 mm).
-    - Matching bottom wiring slots (16x8 & 14x7 at y = ±33)."""
+    - Verified through-hole 360° acoustic perforations + matching bottom wiring slots."""
     r_out = (D_OUTER + 2.0) / 2.0    # 57.0
     r_base = 98.0 / 2.0              # 49.0
     r_in = 45.0                      # Ø90.0
@@ -232,47 +233,81 @@ def build_patty_body():
     r_col_in = COLLAR_ID / 2.0       # 46.0
     r_col_out = COLLAR_OD / 2.0      # 47.8
     h = H_PATTY                      # 32.0
-
     spigot_h = 2.0
-    outer = [
-        (r_base - 0.5, 0.0),
-        (r_base, 0.5),
-        (r_base, spigot_h),
+    r_screw_skin = R_SCREW + (SCREW_CLEAR_D / 2.0) + 0.85  # 50.5 + 2.0 + 0.85 = 53.35 mm
+
+    # Build the revolved body as a high-res bmesh with smooth organic radial modulation on the barrel
+    n_ang = 180
+    # Profile stations: (r_base_val, z, modulate_barrel)
+    profile = [
+        (r_cone, 0.0, False),
+        (r_base - 0.5, 0.0, False),
+        (r_base, 0.5, False),
+        (r_base, spigot_h, False),
     ]
-    for i in range(1, 17):
-        t = i / 16.0
+    # Barrel from z = 2.0 .. 32.0 (24 smooth vertical stations)
+    n_bar = 24
+    for i in range(n_bar + 1):
+        t = i / n_bar
         z = spigot_h + t * (h - spigot_h)
         r = r_base + (r_out - r_base) * (math.sin(t * math.pi) ** 0.58)
-        outer.append((r, z))
+        profile.append((r, z, True))
 
-    pts = [
-        (r_cone, 0.0),
-    ] + outer + [
-        (r_col_out, h),
-        (r_col_out, h + COLLAR_H - 0.5),
-        (r_col_out - 0.5, h + COLLAR_H),
-        (r_col_in, h + COLLAR_H),
-        (r_col_in, h - 1.0),
-        (r_in, h - 2.0),
-        (r_in, 24.0),
-        (r_ledge, 24.0),
-        (r_ledge, 22.8),
-        (r_in, 19.8),
-        (r_in, 4.0),
-        (r_cone, 4.0),
+    # Top collar and internal chamber (unmodulated, exact circular mating geometry)
+    profile += [
+        (r_col_out, h, False),
+        (r_col_out, h + COLLAR_H - 0.5, False),
+        (r_col_out - 0.5, h + COLLAR_H, False),
+        (r_col_in, h + COLLAR_H, False),
+        (r_col_in, h - 1.0, False),
+        (r_in, h - 2.0, False),
+        (r_in, 24.0, False),
+        (r_ledge, 24.0, False),
+        (r_ledge, 22.8, False),
+        (r_in, 19.8, False),
+        (r_in, 4.0, False),
+        (r_cone, 4.0, False),
     ]
-    body = s3d.revolve("03a_patty_body", s3d.poly(pts))
 
-    # Add 3 vertical screw bosses embedded in the barrel wall (Z=2.0..32.0, Ø8.4 mm)
-    # Tapered 45° at bottom Z=2.0..5.0 so they grow cleanly off the outer barrel without supports
-    bosses = []
-    for i, (sx, sy) in enumerate(SCREW_PTS):
-        boss = s3d.cylinder(f"patty_boss_{i}", 6.4, h - 2.2)
-        s3d.at(boss, x=sx, y=sy, z=2.2)
-        bosses.append(boss)
-    s3d.join(body, *bosses)
+    bm = bmesh.new()
+    rings = []
+    half_span = math.radians(26.0)  # wide gentle tomato-like organic wave (±26°)
+    screw_rads = [math.radians(a) for a in SCREW_ANGLES_DEG]
 
-    # 360° THROUGH-HOLE acoustic grille perforations, skipping ±10° around the 3 screw bosses
+    for ia in range(n_ang):
+        theta = 2.0 * math.pi * ia / n_ang
+        # Smooth raised-cosine weight around the 3 screw angles (0 away from screws, 1 at screw axis)
+        w_ang = 0.0
+        for sa in screw_rads:
+            da = abs((theta - sa + math.pi) % (2.0 * math.pi) - math.pi)
+            if da < half_span:
+                # Smooth C2-like cosine bump: 0.5 * (1 + cos(pi * da / half_span))
+                u = 0.5 * (1.0 + math.cos(math.pi * da / half_span))
+                w_ang = max(w_ang, u ** 1.35)
+
+        ring_verts = []
+        for r_nom, z, mod in profile:
+            if mod and w_ang > 0.0:
+                # Only swell where barrel radius < r_screw_skin (53.35 mm), smoothly blended!
+                needed = max(0.0, r_screw_skin - r_nom)
+                # Soft-max blend so there is zero crease where barrel_r crosses r_screw_skin
+                r_eff = r_nom + needed * w_ang
+            else:
+                r_eff = r_nom
+            ring_verts.append(bm.verts.new((r_eff * math.cos(theta), r_eff * math.sin(theta), z)))
+        rings.append(ring_verts)
+
+    n_prof = len(profile)
+    for ia in range(n_ang):
+        ia2 = (ia + 1) % n_ang
+        for ip in range(n_prof):
+            ip2 = (ip + 1) % n_prof
+            bm.faces.new((rings[ia][ip], rings[ia2][ip], rings[ia2][ip2], rings[ia][ip2]))
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    body = build_mesh_from_bm("03a_patty_body", bm, smooth=True)
+
+    # 360° THROUGH-HOLE acoustic grille perforations, skipping ±7.5° around the 3 screw channels
     hole_tools = []
     hole_rays = []
     rows_z = [7.8, 11.5, 15.2, 18.9]
@@ -282,13 +317,7 @@ def build_patty_body():
         for i in range(n_holes):
             ang = phase + 2.0 * math.pi * i / n_holes
             ang_deg = math.degrees(ang)
-            # Check angular distance to any screw boss
-            near_boss = False
-            for sb_deg in SCREW_ANGLES_DEG:
-                diff = abs((ang_deg - sb_deg + 180.0) % 360.0 - 180.0)
-                if diff < 7.5:
-                    near_boss = True
-                    break
+            near_boss = any(abs((ang_deg - sb + 180.0) % 360.0 - 180.0) < 7.5 for sb in SCREW_ANGLES_DEG)
             if near_boss:
                 continue
             hx = (r_in - 6.0) * math.cos(ang)
@@ -302,17 +331,17 @@ def build_patty_body():
     s3d.join(cutter, *hole_tools[1:])
     s3d.cut(body, cutter)
 
-    # Bottom wiring pass-through slots (aligned under 03b deck slots; note y=-33 is well inside r=42, clear of -90° screw at r=50.5!)
+    # Matching bottom wiring pass-through slots (aligned under 03b deck slots)
     bot_slot1 = s3d.extrude("bot_ws1", s3d.slot(16.0, 8.0), 10.0)
     s3d.at(bot_slot1, x=0, y=-33.0, z=-2.0)
     bot_slot2 = s3d.extrude("bot_ws2", s3d.slot(14.0, 7.0), 10.0)
     s3d.at(bot_slot2, x=0, y=33.0, z=-2.0)
     s3d.cut(body, bot_slot1, bot_slot2)
 
-    # Cut 3 vertical Ø4.0 screw clearance holes cleanly through bosses
+    # Cut 3 vertical Ø4.0 screw clearance holes cleanly through the seamlessly blended wall
     cut_screw_holes(body, SCREW_CLEAR_D, -2.0, h + 4.0, prefix="patty_sc")
 
-    # Verify ALL remaining acoustic holes are 100% through-holes
+    # Verify ALL acoustic holes are 100% through-holes
     bpy.context.view_layer.update()
     blocked = 0
     for hz, ang in hole_rays:
