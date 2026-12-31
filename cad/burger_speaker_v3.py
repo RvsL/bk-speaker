@@ -493,7 +493,7 @@ def build_top_bun():
 
     # INMP441 mic cutout in cap support ledge
     mic_cut = s3d.cylinder("mic_ledge_cutout", 15.2, 12.0)
-    s3d.at(mic_cut, x=0.0, y=15.0, z=h - 14.0)
+    s3d.at(mic_cut, x=0.0, y=14.0, z=h - 14.0)
     s3d.cut(bun, mic_cut)
 
     # 3 blind pilot holes (Ø2.4 mm, depth 14 mm from Z=0) for 3.5 mm screws to bite firmly!
@@ -505,7 +505,10 @@ def build_top_bun():
 
 
 def build_top_button_cap():
-    """07: Black single-button cap (Ø44.8 x 4.5 mm), aligned mic pinhole at y = +15.0."""
+    """07: Black single-button cap (Ø44.8 x 4.5 mm), printed button-DOWN (0 supports):
+    - Central TTP223 pocket (Ø20.5 mm, leaves 1.4 mm top skin).
+    - Deep INMP441 mic pocket at y = +14.0 mm (Ø14.5 mm, leaves only 1.0 mm thin skin to outside air!)
+      with Ø3.2 mm acoustic hole directly through the 1.0 mm skin."""
     cap = s3d.cylinder("07_top_button_cap", 44.8, H_CAP)
     s3d.fillet(cap, 1.0, edges="top")
 
@@ -513,12 +516,19 @@ def build_top_button_cap():
     s3d.at(groove, z=H_CAP - 0.8)
     s3d.cut(cap, groove)
 
-    btn_pocket = s3d.cylinder("btn_pocket", 22.0, H_CAP - 1.5)
+    # Central button pocket (TTP223 15x11 mm fits easily; leaves 1.4 mm skin)
+    btn_pocket = s3d.cylinder("btn_pocket", 20.5, H_CAP - 1.4 + 0.2)
     s3d.at(btn_pocket, z=-0.2)
     s3d.cut(cap, btn_pocket)
 
-    mic_pinhole = s3d.cylinder("mic_pinhole", 2.8, H_CAP + 2.0)
-    s3d.at(mic_pinhole, x=0.0, y=15.0, z=-1.0)
+    # Deep INMP441 mic pocket (Ø14.5 mm at y=+14.0 mm -> 1.15 mm outer rim intact, only 1.0 mm skin to air!)
+    mic_pocket = s3d.cylinder("mic_pocket", 14.5, H_CAP - 1.0 + 0.2)
+    s3d.at(mic_pocket, x=0.0, y=14.0, z=-0.2)
+    s3d.cut(cap, mic_pocket)
+
+    # Short 1.0 mm acoustic hole (Ø3.2 mm) straight into the mic membrane
+    mic_pinhole = s3d.cylinder("mic_pinhole", 3.2, H_CAP + 2.0)
+    s3d.at(mic_pinhole, x=0.0, y=14.0, z=-1.0)
     s3d.cut(cap, mic_pinhole)
 
     s3d.material(cap, "plastic", color="#1b1b1e", roughness=0.40)
